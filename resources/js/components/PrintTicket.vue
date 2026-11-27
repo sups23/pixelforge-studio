@@ -44,11 +44,43 @@ const broken = ref(false);
 const celebrationPending = ref(false);
 const receiptOpen = ref(false);
 const receiptButton = ref<HTMLButtonElement>();
+const motion = usePreferredReducedMotion();
+let receiptOpening = 0;
+
+function resetReceipt(panel: Element) {
+    receiptOpening++;
+    panel.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+async function revealReceiptTotal(panel: Element) {
+    const opening = receiptOpening;
+    const reduced = motion.value === 'reduce';
+    if (!reduced) {
+        // Vue's timeout can finish before the final frame of the browser's slide.
+        const slides = panel.getAnimations();
+        if (slides.length) {
+            await Promise.allSettled(slides.map((slide) => slide.finished));
+        }
+    }
+
+    if (receiptOpen.value && opening === receiptOpening) {
+        panel.scrollTo({
+            top: panel.scrollHeight,
+            behavior: reduced ? 'instant' : 'smooth',
+        });
+    }
+}
+
+function stopReceiptScroll(panel: Element) {
+    receiptOpening++;
+    panel.scrollTo({ top: panel.scrollTop, behavior: 'instant' });
+}
+
 function closeReceipt() {
     receiptOpen.value = false;
-    receiptButton.value?.focus();
+    receiptButton.value?.focus({ preventScroll: true });
 }
-const motion = usePreferredReducedMotion();
+
 const visibility = useDocumentVisibility();
 const focused = useWindowFocus();
 const burst = computed(
@@ -210,7 +242,14 @@ const date = new Intl.DateTimeFormat(undefined, {
                     }}
                 </p>
             </section>
-            <Transition v-if="item.receipt" name="receipt-slide">
+            <Transition
+                v-if="item.receipt"
+                name="receipt-slide"
+                :css="motion !== 'reduce'"
+                @enter="resetReceipt"
+                @after-enter="revealReceiptTotal"
+                @before-leave="stopReceiptScroll"
+            >
                 <div
                     v-show="receiptOpen"
                     :id="'receipt-' + item.id"
