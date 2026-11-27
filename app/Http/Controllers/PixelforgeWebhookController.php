@@ -48,7 +48,7 @@ class PixelforgeWebhookController extends Controller
                 }
 
                 if ($generation !== null) {
-                    $state->apply($generation, $snapshot);
+                    $state->apply($generation, $snapshot, fromWebhook: true);
                 }
             });
         } catch (UnexpectedValueException) {

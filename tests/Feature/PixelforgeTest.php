@@ -247,6 +247,67 @@ class PixelforgeTest extends TestCase
         Http::assertSentCount(3);
     }
 
+    public function test_processing_webhook_extends_the_first_poll_deadline_only_once(): void
+    {
+        $this->freezeSecond();
+        config(['services.pixelforge.webhook_grace_seconds' => 45]);
+        $this->actingAs(User::factory()->create());
+        $generation = $this->submit();
+        Http::fake([
+            self::BASE.'generations' => Http::response($this->snapshot($generation, 'queued'), 202),
+            self::BASE.'generations/*' => Http::response($this->snapshot($generation, 'succeeded')),
+        ]);
+        $this->artisan('pixelforge:sync')->assertSuccessful();
+        $this->assertEquals(now()->addSeconds(45), $generation->fresh()->next_sync_at);
+        $this->travel(40)->seconds();
+        $processing = $this->snapshot($generation, 'processing');
+        $this->webhook('evt_processing', $processing)->assertNoContent();
+        $this->travel(44)->seconds();
+        $this->webhook('evt_processing_again', $processing)->assertNoContent();
+        $this->artisan('pixelforge:sync')->assertSuccessful();
+        Http::assertSentCount(1);
+        $this->travel(1)->second();
+        $this->artisan('pixelforge:sync')->assertSuccessful();
+        Http::assertSentCount(2);
+        $this->assertNull($generation->fresh()->next_sync_at);
+    }
+
+    public function test_processing_webhook_preserves_a_longer_provider_retry_deadline(): void
+    {
+        $this->freezeSecond();
+        $this->actingAs(User::factory()->create());
+        $generation = $this->submit();
+        Http::fake([
+            self::BASE.'generations' => Http::response($this->snapshot($generation, 'queued'), 202),
+            self::BASE.'generations/*' => Http::response([], 503, ['Retry-After' => '120']),
+        ]);
+        $this->artisan('pixelforge:sync')->assertSuccessful();
+        $this->travel(15)->seconds();
+        $this->artisan('pixelforge:sync')->assertSuccessful();
+        $this->webhook('evt_processing', $this->snapshot($generation, 'processing'))->assertNoContent();
+        $this->assertEquals(now()->addSeconds(120), $generation->fresh()->next_sync_at);
+    }
+
+    public function test_retry_after_is_honored_when_a_webhook_arrives_during_the_poll(): void
+    {
+        $this->freezeSecond();
+        config(['services.pixelforge.webhook_grace_seconds' => 90]);
+        $this->actingAs(User::factory()->create());
+        $generation = $this->submit();
+        Http::fake([
+            self::BASE.'generations' => Http::response($this->snapshot($generation, 'queued'), 202),
+            self::BASE.'generations/*' => function () use ($generation) {
+                $this->webhook('evt_during_poll', $this->snapshot($generation, 'processing'))->assertNoContent();
+
+                return Http::response([], 503, ['Retry-After' => '120']);
+            },
+        ]);
+        $this->artisan('pixelforge:sync')->assertSuccessful();
+        $this->travel(90)->seconds();
+        $this->artisan('pixelforge:sync')->assertSuccessful();
+        $this->assertEquals(now()->addSeconds(120), $generation->fresh()->next_sync_at);
+    }
+
     public function test_known_overload_stops_after_four_attempts_with_no_charge(): void
     {
         $this->actingAs(User::factory()->create());

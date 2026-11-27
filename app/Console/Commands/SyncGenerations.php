@@ -95,7 +95,7 @@ class SyncGenerations extends Command
                     $state->apply($generation, $snapshot);
 
                     if ($claim->provider_id !== null && $this->holdsLease($generation, $claim)) {
-                        $this->reschedule($generation, 15);
+                        $this->reschedule($generation, $claim, 15);
                     }
                 });
 
@@ -156,7 +156,7 @@ class SyncGenerations extends Command
 
             if ($retryable && $generation->sync_attempts < $limit) {
                 $backoff = min(60, 5 * (2 ** ($generation->sync_attempts - 1)));
-                $this->reschedule($generation, max($retryAfter, $backoff), $message.' Retrying automatically.');
+                $this->reschedule($generation, $claim, max($retryAfter, $backoff), $message.' Retrying automatically.');
             } elseif ($creating && ! $generation->submission_uncertain) {
                 $state->fail($generation, $message);
             } else {
@@ -170,15 +170,21 @@ class SyncGenerations extends Command
         return ! $generation->isTerminal()
             && $generation->provider_id === $claim->provider_id
             && $generation->sync_attempts === $claim->sync_attempts
-            && $generation->next_sync_at?->equalTo($claim->next_sync_at);
+            && $generation->next_sync_at !== null;
     }
 
-    private function reschedule(Generation $generation, int $seconds, ?string $message = null): void
+    private function reschedule(Generation $generation, Generation $claim, int $seconds, ?string $message = null): void
     {
         $exhausted = $generation->provider_id !== null && $generation->sync_attempts >= self::POLL_ATTEMPTS;
 
+        $deadline = now()->addSeconds($seconds);
+        // A processing webhook may have extended the deadline during this HTTP request.
+        if ($generation->next_sync_at !== null && ! $generation->next_sync_at->equalTo($claim->next_sync_at)) {
+            $deadline = $deadline->max($generation->next_sync_at);
+        }
+
         $generation->update([
-            'next_sync_at' => $exhausted ? null : now()->addSeconds($seconds),
+            'next_sync_at' => $exhausted ? null : $deadline,
             'message' => $exhausted ? self::REVIEW_MESSAGE : $message,
         ]);
     }

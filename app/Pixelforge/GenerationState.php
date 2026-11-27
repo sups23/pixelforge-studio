@@ -14,7 +14,7 @@ class GenerationState
      *
      * @param  array<string, mixed>  $snapshot
      */
-    public function apply(Generation $generation, array $snapshot): void
+    public function apply(Generation $generation, array $snapshot, bool $fromWebhook = false): void
     {
         $status = $snapshot['status'] ?? null;
         $providerId = $snapshot['id'] ?? null;
@@ -31,14 +31,17 @@ class GenerationState
             throw new UnexpectedValueException('Invalid Pixelforge generation snapshot.');
         }
 
+        $graceSeconds = config('services.pixelforge.webhook_grace_seconds');
         if ($generation->provider_id === null) {
             $generation->fill([
                 'provider_id' => $providerId,
                 'submission_uncertain' => false,
                 'sync_attempts' => 0,
-                'next_sync_at' => now()->addSeconds(15),
+                'next_sync_at' => now()->addSeconds($graceSeconds),
                 'message' => null,
             ]);
+        } elseif ($fromWebhook && $generation->status === 'queued' && $status === 'processing' && $generation->next_sync_at !== null) {
+            $generation->next_sync_at = $generation->next_sync_at->max(now()->addSeconds($graceSeconds));
         }
 
         if ($status === 'failed') {

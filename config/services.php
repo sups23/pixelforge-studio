@@ -17,6 +17,7 @@ return [
     'pixelforge' => [
         'base_url' => env('PIXELFORGE_BASE_URL', 'https://pixelforge.promptedit.dev/v1/'),
         'key' => env('PIXELFORGE_API_KEY'),
+        'webhook_grace_seconds' => max(1, (int) env('PIXELFORGE_WEBHOOK_GRACE_SECONDS', env('APP_ENV') === 'production' ? 45 : 15)),
         'webhook_secret' => env('PIXELFORGE_WEBHOOK_SECRET'),
     ],
 
