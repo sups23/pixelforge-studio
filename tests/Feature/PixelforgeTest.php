@@ -47,6 +47,24 @@ class PixelforgeTest extends TestCase
         ])]);
     }
 
+    public function test_download_serves_only_the_owners_unexpired_print(): void
+    {
+        $owner = User::factory()->create();
+        $this->actingAs($owner);
+        $generation = $this->submit();
+        $this->webhook('evt_download', $this->snapshot($generation, 'succeeded'))->assertNoContent();
+        $url = route('generations.download', $generation);
+        $png = "\x89PNG\r\n\x1a\nfixture";
+        Http::fake(['https://pixelforge.promptedit.dev/images/result.png' => Http::response($png)]);
+
+        $this->actingAs(User::factory()->create())->get($url)->assertNotFound();
+        $response = $this->actingAs($owner)->get($url)->assertOk()
+            ->assertHeader('Content-Disposition', 'attachment; filename="print-'.$generation->id.'.png"');
+        $this->assertSame($png, $response->getContent());
+        $this->travel(25)->hours();
+        $this->get($url)->assertGone();
+    }
+
     public function test_estimate_uses_live_pricing_and_validates_and_forwards_references(): void
     {
         $payload = $this->input([

@@ -5,9 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\Generation;
 use App\Pixelforge\Client;
 use App\Pixelforge\Pricing;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -28,6 +30,30 @@ class GenerationController extends Controller
                     'id', 'request_id', 'prompt', 'size', 'quality', 'status', 'estimated_charge_usd', 'final_charge_usd',
                     'message', 'image_url', 'image_url_expires_at', 'created_at',
                 ]) + ['receipt' => $generation->receipt(), 'reference_count' => count($generation->reference_images)]),
+        ]);
+    }
+
+    public function download(Request $request, Generation $generation): \Illuminate\Http\Response
+    {
+        abort_unless($generation->user_id == $request->user()->id && $generation->status === 'succeeded', 404);
+        abort_if($generation->image_url_expires_at?->isPast(), 410);
+
+        $url = $generation->image_url;
+        $host = parse_url(config('services.pixelforge.base_url'), PHP_URL_HOST);
+        abort_unless(is_string($url) && str_starts_with($url, "https://{$host}/images/"), 404);
+
+        try {
+            $image = Http::withoutRedirecting()->timeout(15)->get($url);
+        } catch (ConnectionException) {
+            abort(502);
+        }
+        abort_if(in_array($image->status(), [403, 404, 410], true), 410);
+        abort_unless($image->ok() && str_starts_with($image->body(), "\x89PNG\r\n\x1a\n"), 502);
+
+        return response($image->body(), 200, [
+            'Content-Type' => 'image/png',
+            'Content-Disposition' => 'attachment; filename="print-'.$generation->id.'.png"',
+            'Cache-Control' => 'private, no-store',
         ]);
     }
 

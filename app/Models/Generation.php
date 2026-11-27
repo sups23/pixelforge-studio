@@ -12,6 +12,7 @@ use Illuminate\Support\Carbon;
  * @property list<string> $reference_images
  * @property array<string, int> $usage
  * @property array<string, string> $rates
+ * @property Carbon|null $image_url_expires_at
  * @property Carbon|null $next_sync_at
  */
 class Generation extends Model

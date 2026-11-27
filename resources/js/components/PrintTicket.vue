@@ -6,6 +6,7 @@ import {
     useWindowFocus,
 } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
+import PrintImage from './PrintImage.vue';
 
 const labels = {
     input_text_tokens: 'Input text',
@@ -158,12 +159,11 @@ const date = new Intl.DateTimeFormat(undefined, {
             <p class="press-note">{{ pressNote }}</p>
         </div>
         <div v-else class="print" :class="{ reveal: burst }">
-            <img
+            <PrintImage
+                :id="item.id"
+                :prompt="item.prompt"
                 v-if="item.image_url && !expired && !broken"
                 :src="item.image_url"
-                alt="Generated print"
-                referrerpolicy="no-referrer"
-                loading="lazy"
                 @error="broken = true"
             />
             <p v-else>
@@ -411,11 +411,6 @@ const date = new Intl.DateTimeFormat(undefined, {
     place-items: center;
     padding: 0.75rem;
 }
-.print img {
-    width: 100%;
-    height: 12rem;
-    object-fit: contain;
-}
 .print p {
     padding: 2rem;
 }
@@ -542,7 +537,7 @@ const date = new Intl.DateTimeFormat(undefined, {
     .processing .sheet {
         animation: feed 1.6s ease-in-out infinite;
     }
-    .reveal img {
+    .reveal :deep(.preview img) {
         animation: develop 0.8s ease-out;
     }
     .confetti {
